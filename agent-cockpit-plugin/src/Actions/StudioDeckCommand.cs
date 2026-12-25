@@ -380,11 +380,13 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
         public static void CycleMode() =>
             Task.Run(async () =>
             {
-                await CompanionClient.FocusTargetAsync(ComposerTarget.Agent).ConfigureAwait(false);
-                if (!await CompanionClient.ExecuteCommandAsync("composer.cycleMode").ConfigureAwait(false))
+                // Do not call FocusTargetAsync(Agent): that runs composerMode.agent and pins the next cycle on Plan.
+                if (!await CompanionClient.ExecuteCommandAsync("composer.focusComposer").ConfigureAwait(false))
                 {
-                    await CompanionClient.ExecuteCommandAsync("composer.openModeMenu").ConfigureAwait(false);
+                    await CompanionClient.ExecuteCommandAsync("composer.openComposer").ConfigureAwait(false);
                 }
+
+                await CompanionClient.ExecuteCommandAsync("composer.openModeMenu").ConfigureAwait(false);
             });
 
         public static void OpenModelPicker() =>

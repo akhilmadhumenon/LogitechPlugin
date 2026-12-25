@@ -19,15 +19,13 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
 
         public static PendingDecisionKind PendingKind() =>
             Pinned()?.Pending?.Kind ?? PendingDecisionKind.None;
-
-        public static String? PendingPrompt() => Pinned()?.Pending?.Prompt;
     }
 
-    /// <summary>Left key: Approve (idle) or Run / Switch (pending).</summary>
+    /// <summary>Left key: Approve, or Switch when a mode change is pending.</summary>
     public class ApproveShellCommand : PluginDynamicCommand
     {
         public ApproveShellCommand()
-            : base("Approve / Run", "Run or Switch when a decision is pending", "Cursor · Agent Cockpit")
+            : base("Approve", "Approve or Switch when a decision is pending", "Cursor · Agent Cockpit")
         {
             AgentSlotStore.Instance.Changed += () => this.ActionImageChanged();
         }
@@ -39,7 +37,7 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
                 return;
             }
 
-            AgentSlotStore.Instance.ResolvePendingAllow(alwaysAllow: false);
+            AgentSlotStore.Instance.ResolvePendingAllow();
             this.ActionImageChanged();
         }
 
@@ -60,23 +58,22 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
 
             var kind = ControlTargets.PendingKind() == PendingDecisionKind.SwitchMode
                 ? CockpitTiles.ControlKind.Switch
-                : CockpitTiles.ControlKind.Run;
+                : CockpitTiles.ControlKind.Allow;
 
             return CockpitTiles.RenderControl(
                 imageSize,
                 kind,
                 ControlTargets.PinnedAgentIndex(),
                 CockpitTiles.ApproveHot,
-                armed: true,
-                preview: ControlTargets.PendingPrompt());
+                armed: true);
         }
     }
 
-    /// <summary>Center key: Deny (idle) or Always Run (shell/mcp/fetch) or dim (switch mode).</summary>
+    /// <summary>Center key: Deny a pending decision.</summary>
     public class DenyShellCommand : PluginDynamicCommand
     {
         public DenyShellCommand()
-            : base("Deny / Always", "Always Run when shell/MCP pending; unused for Switch mode", "Cursor · Agent Cockpit")
+            : base("Deny", "Deny when a decision is pending", "Cursor · Agent Cockpit")
         {
             AgentSlotStore.Instance.Changed += () => this.ActionImageChanged();
         }
@@ -88,12 +85,7 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
                 return;
             }
 
-            if (ControlTargets.PendingKind() == PendingDecisionKind.SwitchMode)
-            {
-                return; // no Always for mode switch
-            }
-
-            AgentSlotStore.Instance.ResolvePendingAllow(alwaysAllow: true);
+            AgentSlotStore.Instance.ResolvePendingSkip();
             this.ActionImageChanged();
         }
 
@@ -112,43 +104,26 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
                     armed: false);
             }
 
-            if (ControlTargets.PendingKind() == PendingDecisionKind.SwitchMode)
-            {
-                return CockpitTiles.RenderControl(
-                    imageSize,
-                    CockpitTiles.ControlKind.Always,
-                    ControlTargets.PinnedAgentIndex(),
-                    CockpitTiles.ControlIdle,
-                    armed: false);
-            }
-
             return CockpitTiles.RenderControl(
                 imageSize,
-                CockpitTiles.ControlKind.Always,
+                CockpitTiles.ControlKind.Deny,
                 ControlTargets.PinnedAgentIndex(),
-                CockpitTiles.DecisionHot,
+                CockpitTiles.DenyHot,
                 armed: true);
         }
     }
 
-    /// <summary>Right key: Kill (idle/running) or Skip (pending decision).</summary>
+    /// <summary>Right key: Kill the pinned agent immediately.</summary>
     public class KillAgentCommand : PluginDynamicCommand
     {
         public KillAgentCommand()
-            : base("Kill / Skip", "Skip when pending; otherwise kill pinned agent", "Cursor · Agent Cockpit")
+            : base("Kill", "Stop the pinned agent immediately", "Cursor · Agent Cockpit")
         {
             AgentSlotStore.Instance.Changed += () => this.ActionImageChanged();
         }
 
         protected override void RunCommand(String actionParameter)
         {
-            if (ControlTargets.HasPendingDecision())
-            {
-                AgentSlotStore.Instance.ResolvePendingSkip();
-                this.ActionImageChanged();
-                return;
-            }
-
             if (!AgentSlotStore.Instance.HasControlTarget)
             {
                 PluginLog.Info("Kill ignored — pin an agent first");
@@ -165,16 +140,6 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
         {
-            if (ControlTargets.HasPendingDecision())
-            {
-                return CockpitTiles.RenderControl(
-                    imageSize,
-                    CockpitTiles.ControlKind.Skip,
-                    ControlTargets.PinnedAgentIndex(),
-                    CockpitTiles.DenyHot,
-                    armed: true);
-            }
-
             var armed = ControlTargets.HasPin();
             return CockpitTiles.RenderControl(
                 imageSize,

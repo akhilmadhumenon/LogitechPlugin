@@ -95,6 +95,11 @@ namespace Loupedeck.AgentCockpitPlugin.Actions
 
             var idx = oneBased - 1;
             var slot = AgentSlotStore.Instance.SnapshotSlots()[idx];
+            if (!longPress)
+            {
+                KeystrokeSender.ActivateCursor();
+            }
+
             if (!slot.IsOccupied)
             {
                 if (!longPress)

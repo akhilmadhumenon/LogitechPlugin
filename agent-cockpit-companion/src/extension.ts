@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { pendingFromDisk, stopDiskReader } from './diskPending';
+import { extractPending, unwrapComposerData, type ComposerHandleData } from './pendingParse';
 import {
   startServer,
   type CompanionPending,
@@ -52,18 +54,11 @@ type CreateNewTabArgs = {
   source?: string;
 };
 
-type ComposerHandleData = {
-  fullConversationHeadersOnly?: unknown;
-  text?: unknown;
-  name?: unknown;
-  title?: unknown;
-  status?: unknown;
+type ComposerHandleView = ComposerHandleData & {
   context?: {
     selectedImages?: unknown;
   };
   activeCanvas?: unknown;
-  composerId?: unknown;
-  data?: unknown;
 };
 
 let handle: ServerHandle | undefined;
@@ -131,6 +126,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
 }
 
 async function stop(): Promise<void> {
+  stopDiskReader();
   if (handle) {
     await handle.close();
     handle = undefined;
@@ -247,7 +243,7 @@ async function isUnusedComposer(composerId: string): Promise<boolean> {
       'composer.getComposerHandleById',
       composerId,
     );
-    const data = unwrapComposerData(raw);
+    const data = unwrapComposerData(raw) as ComposerHandleView | undefined;
     if (!data) {
       return false;
     }
@@ -273,25 +269,6 @@ async function isUnusedComposer(composerId: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-function unwrapComposerData(raw: unknown): ComposerHandleData | undefined {
-  if (!raw || typeof raw !== 'object') {
-    return undefined;
-  }
-  const root = raw as ComposerHandleData;
-  if (root.data && typeof root.data === 'object') {
-    return root.data as ComposerHandleData;
-  }
-  if (
-    'fullConversationHeadersOnly' in root ||
-    'composerId' in root ||
-    'name' in root ||
-    'text' in root
-  ) {
-    return root;
-  }
-  return undefined;
 }
 
 function isDefaultNewAgentName(name: string): boolean {
@@ -371,7 +348,9 @@ async function openComposerById(composerId: string): Promise<CommandResult> {
   for (const attempt of attempts) {
     try {
       await vscode.commands.executeCommand(attempt.command, ...attempt.args);
-      return { ok: true, used: attempt.command };
+      if (await isComposerSelected(composerId)) {
+        return { ok: true, used: attempt.command };
+      }
     } catch {
       /* try next */
     }
@@ -383,7 +362,16 @@ async function openComposerById(composerId: string): Promise<CommandResult> {
     /* ignore */
   }
 
-  return { ok: false };
+  return { ok: await isComposerSelected(composerId) };
+}
+
+async function isComposerSelected(composerId: string): Promise<boolean> {
+  try {
+    const raw = await vscode.commands.executeCommand('composer.getOrderedSelectedComposerIds');
+    return extractIdList(raw).includes(composerId);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -452,28 +440,38 @@ async function closeComposerById(composerId: string): Promise<CommandResult> {
 
 /**
  * Drive Cursor's pending UI: shell Run/Always/Skip, or Switch/Skip / Fetch accept/reject.
- * Commands typically act on the focused composer — open first.
+ * Notification accept/reject take composerId. Shell approve commands ignore args and
+ * no-op without throwing, so they cannot be treated as success on their own.
  */
 async function decideForComposer(
   composerId: string,
   action: DecisionAction,
 ): Promise<CommandResult> {
+  const primary =
+    action === 'skip'
+      ? 'composer.rejectPendingFromNotification'
+      : 'composer.acceptPendingFromNotification';
+  const used = await tryIdCommand(primary, composerId);
+  if (used) {
+    return { ok: true, used };
+  }
+
   await openComposerById(composerId);
 
   const commandSets: Record<DecisionAction, string[]> = {
     run: [
       'composer.approvePendingShellToolDecision',
-      'composer.acceptPendingFromNotification',
       'composer.acceptComposerStep',
     ],
-    always: ['composer.approvePendingShellToolDecisionAllowlist'],
+    always: [
+      'composer.approvePendingShellToolDecisionAllowlist',
+      'composer.acceptPendingFromNotification',
+    ],
     skip: [
       'composer.skipPendingShellToolDecision',
-      'composer.rejectPendingFromNotification',
       'composer.cancelComposerStep',
     ],
     switch: [
-      'composer.acceptPendingFromNotification',
       'composer.acceptComposerStep',
       'composer.plan_mode.switch_to_plan.accept',
     ],
@@ -491,6 +489,18 @@ async function decideForComposer(
   }
 
   return { ok: false };
+}
+
+async function tryIdCommand(command: string, composerId: string): Promise<string | undefined> {
+  for (const args of [composerId, { composerId }] as unknown[]) {
+    try {
+      await vscode.commands.executeCommand(command, args);
+      return command;
+    } catch {
+      /* try next arity */
+    }
+  }
+  return undefined;
 }
 
 const ALLOWED_COMMANDS = new Set([
@@ -633,6 +643,15 @@ function sleep(ms: number): Promise<void> {
  */
 async function getPendingForComposer(composerId: string): Promise<CompanionPending> {
   try {
+    const fromDisk = await pendingFromDisk(composerId);
+    if (fromDisk) {
+      return fromDisk;
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
     const raw = await vscode.commands.executeCommand<unknown>(
       'composer.getComposerHandleById',
       composerId,
@@ -648,99 +667,3 @@ async function getPendingForComposer(composerId: string): Promise<CompanionPendi
   return { kind: 'none' };
 }
 
-function extractPending(raw: unknown): CompanionPending | null {
-  if (!raw || typeof raw !== 'object') {
-    return null;
-  }
-
-  const root = raw as Record<string, unknown>;
-  const candidates: unknown[] = [
-    root.pending,
-    root.pendingDecision,
-    root.pendingUserDecision,
-    dig(root, ['data', 'pending']),
-    dig(root, ['data', 'pendingDecision']),
-  ];
-
-  for (const c of candidates) {
-    const parsed = parsePendingObject(c);
-    if (parsed) {
-      return parsed;
-    }
-  }
-
-  // Some handles expose arrays of decisions under various keys.
-  for (const key of ['pendingUserDecisionGroup', 'pendingDecisions', 'blockingDecisions']) {
-    const arr = root[key];
-    if (Array.isArray(arr) && arr.length > 0) {
-      const parsed = parsePendingObject(arr[0]);
-      if (parsed) {
-        return parsed;
-      }
-    }
-  }
-
-  const tool = String(
-    root.blockingTool ?? root.clientSideTool ?? dig(root, ['data', 'blockingTool']) ?? '',
-  );
-  if (tool) {
-    return kindFromToolName(tool);
-  }
-
-  return null;
-}
-
-function dig(obj: Record<string, unknown>, pathParts: string[]): unknown {
-  let cur: unknown = obj;
-  for (const p of pathParts) {
-    if (!cur || typeof cur !== 'object') {
-      return undefined;
-    }
-    cur = (cur as Record<string, unknown>)[p];
-  }
-  return cur;
-}
-
-function parsePendingObject(value: unknown): CompanionPending | null {
-  if (!value || typeof value !== 'object') {
-    return null;
-  }
-  const o = value as Record<string, unknown>;
-  const tool = String(o.clientSideTool ?? o.toolName ?? o.tool ?? o.kind ?? '');
-  const fromTool = kindFromToolName(tool);
-  if (fromTool.kind !== 'none') {
-    const prompt = String(o.prompt ?? o.command ?? o.title ?? o.explanation ?? '');
-    const targetMode = String(o.toModeId ?? o.targetMode ?? o.mode ?? '');
-    return {
-      kind: fromTool.kind,
-      prompt: prompt || undefined,
-      targetMode: targetMode || undefined,
-    };
-  }
-  return null;
-}
-
-function kindFromToolName(tool: string): CompanionPending {
-  const t = tool.toLowerCase();
-  if (!t) {
-    return { kind: 'none' };
-  }
-  if (t.includes('switch_mode') || t.includes('switchmode') || t.includes('switch mode')) {
-    return { kind: 'switchMode' };
-  }
-  if (t.includes('web_fetch') || t.includes('webfetch') || t.includes('fetch')) {
-    return { kind: 'webFetch' };
-  }
-  if (t.includes('mcp')) {
-    return { kind: 'mcp' };
-  }
-  if (
-    t.includes('terminal') ||
-    t.includes('shell') ||
-    t.includes('run_terminal') ||
-    t.includes('runterminal')
-  ) {
-    return { kind: 'shell' };
-  }
-  return { kind: 'none' };
-}

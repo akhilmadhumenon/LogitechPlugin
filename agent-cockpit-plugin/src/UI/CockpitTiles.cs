@@ -13,8 +13,6 @@ namespace Loupedeck.AgentCockpitPlugin
         public static readonly BitmapColor Empty = new BitmapColor(28, 30, 36);
         public static readonly BitmapColor Running = new BitmapColor(18, 92, 230);
         public static readonly BitmapColor NeedPermission = new BitmapColor(214, 170, 16);
-        public static readonly BitmapColor ShellPulseA = new BitmapColor(180, 140, 20);
-        public static readonly BitmapColor ShellPulseB = new BitmapColor(230, 190, 40);
         public static readonly BitmapColor Done = new BitmapColor(28, 150, 82);
         public static readonly BitmapColor Error = new BitmapColor(196, 52, 52);
         public static readonly BitmapColor Stopping = new BitmapColor(120, 70, 40);
@@ -37,12 +35,12 @@ namespace Loupedeck.AgentCockpitPlugin
             return status switch
             {
                 AgentStatus.AwaitingApproval => NeedPermission,
-                AgentStatus.ShellRunning => pulsePhase == 0 ? ShellPulseA : ShellPulseB,
                 AgentStatus.Stopping => Stopping,
                 AgentStatus.Done => Done,
                 AgentStatus.Error => Error,
                 AgentStatus.Thinking => Running,
                 AgentStatus.Idle => Running,
+                AgentStatus.ShellRunning => Running,
                 _ => Empty,
             };
         }
@@ -95,39 +93,12 @@ namespace Loupedeck.AgentCockpitPlugin
             ControlKind kind,
             Int32? agentIndex,
             BitmapColor background,
-            Boolean armed,
-            String? preview = null)
+            Boolean armed)
         {
             using var bb = CreateFullBleed(imageSize, background);
-            var w = bb.Width;
-            var h = bb.Height;
 
             var ink = armed ? Ink : InkDim;
-            var hasPreview = armed && !String.IsNullOrWhiteSpace(preview)
-                && kind is ControlKind.Allow or ControlKind.Run or ControlKind.Switch;
-
-            DrawControlGlyph(bb, kind, ink, background, verticalBias: hasPreview ? -0.12f : 0f);
-
-            if (hasPreview)
-            {
-                var text = TruncateShell(preview!, maxChars: 18);
-                bb.DrawText(text, x: 2, y: (Int32)(h * 0.58), width: w - 4, height: (Int32)(h * 0.38), color: Ink);
-            }
-            else if (armed && kind is ControlKind.Run or ControlKind.Always or ControlKind.Skip or ControlKind.Switch)
-            {
-                var label = kind switch
-                {
-                    ControlKind.Run => "Run",
-                    ControlKind.Always => "Always",
-                    ControlKind.Skip => "Skip",
-                    ControlKind.Switch => "Switch",
-                    _ => "",
-                };
-                if (label.Length > 0)
-                {
-                    bb.DrawText(label, x: 2, y: (Int32)(h * 0.72), width: w - 4, height: (Int32)(h * 0.24), color: ink);
-                }
-            }
+            DrawControlGlyph(bb, kind, ink, background);
 
             if (armed && agentIndex is Int32 idx && idx >= 0 && idx < AgentSlotStore.SlotCount)
             {
@@ -142,17 +113,6 @@ namespace Loupedeck.AgentCockpitPlugin
             }
 
             return bb.ToImage();
-        }
-
-        private static String TruncateShell(String command, Int32 maxChars)
-        {
-            var oneLine = command.Replace('\r', ' ').Replace('\n', ' ').Trim();
-            if (oneLine.Length <= maxChars)
-            {
-                return oneLine;
-            }
-
-            return oneLine.Substring(0, Math.Max(1, maxChars - 1)) + "…";
         }
 
         private enum GlyphAnchor
@@ -431,6 +391,7 @@ namespace Loupedeck.AgentCockpitPlugin
             ArrowDown,
             Effort,
             Exit,
+            Mic,
         }
 
         /// <summary>Label tile for pages 2–4. Does not affect page-1 agent/control glyphs.</summary>
@@ -654,6 +615,13 @@ namespace Loupedeck.AgentCockpitPlugin
                 case DeckIcon.Exit:
                     Line(bb, cx - s, cy - s, cx + s, cy + s, ink, stroke);
                     Line(bb, cx + s, cy - s, cx - s, cy + s, ink, stroke);
+                    break;
+                case DeckIcon.Mic:
+                    bb.FillRectangle((Int32)(cx - s * 0.38f), (Int32)(cy - s), (Int32)(s * 0.76f), (Int32)(s * 1.15f), ink);
+                    bb.FillCircle((Int32)cx, (Int32)(cy - s), Math.Max(2, (Int32)(s * 0.38f)), ink);
+                    bb.FillCircle((Int32)cx, (Int32)(cy + s * 0.15f), Math.Max(2, (Int32)(s * 0.38f)), ink);
+                    Line(bb, cx, cy + s * 0.45f, cx, cy + s * 0.85f, ink, stroke);
+                    Line(bb, cx - s * 0.45f, cy + s * 0.85f, cx + s * 0.45f, cy + s * 0.85f, ink, stroke);
                     break;
             }
         }

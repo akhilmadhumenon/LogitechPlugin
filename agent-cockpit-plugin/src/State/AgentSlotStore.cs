@@ -9,7 +9,7 @@ namespace Loupedeck.AgentCockpitPlugin
 
     /// <summary>
     /// Tracks up to 6 Cursor agents.
-    /// Pulse yellow = tool running; solid yellow = real decision; pin targets controls.
+    /// Blue = running, including shells; yellow = explicit approve/deny wait; pin targets controls.
     /// </summary>
     public sealed class AgentSlotStore
     {
@@ -17,7 +17,6 @@ namespace Loupedeck.AgentCockpitPlugin
         private readonly Object _gate = new();
         private readonly AgentSlot[] _slots;
         private readonly Timer?[] _stopTimers = new Timer?[SlotCount];
-        private readonly HashSet<String> _sessionAlwaysAllow = new(StringComparer.Ordinal);
         private String? _lastEventConversationId;
         private Int32? _pinnedSlotIndex;
         private Int32 _pulsePhase;
@@ -423,8 +422,8 @@ namespace Loupedeck.AgentCockpitPlugin
             return new Dictionary<String, Object>();
         }
 
-        /// <summary>Run / Switch — allow pending decision.</summary>
-        public Boolean ResolvePendingAllow(Boolean alwaysAllow)
+        /// <summary>Approve / Switch — allow pending decision.</summary>
+        public Boolean ResolvePendingAllow()
         {
             Action<String>? resolveHook = null;
             PendingDecisionKind kind = PendingDecisionKind.None;
@@ -441,10 +440,6 @@ namespace Loupedeck.AgentCockpitPlugin
                 kind = pending.Kind;
                 conversationId = slot.ConversationId;
                 resolveHook = pending.ResolveHook;
-                if (alwaysAllow && !String.IsNullOrEmpty(pending.Prompt))
-                {
-                    this._sessionAlwaysAllow.Add(NormalizeAllowKey(pending.Prompt));
-                }
 
                 slot.Pending = null;
                 slot.Status = kind is PendingDecisionKind.Shell or PendingDecisionKind.Mcp
@@ -464,9 +459,7 @@ namespace Loupedeck.AgentCockpitPlugin
             }
             else if (!String.IsNullOrEmpty(conversationId))
             {
-                var action = kind == PendingDecisionKind.SwitchMode
-                    ? "switch"
-                    : alwaysAllow ? "always" : "run";
+                var action = kind == PendingDecisionKind.SwitchMode ? "switch" : "run";
                 CompanionClient.DecisionFireAndForget(conversationId, action);
             }
 
@@ -552,6 +545,7 @@ namespace Loupedeck.AgentCockpitPlugin
             }
 
             this.RaiseChanged();
+            KeystrokeSender.FocusCursorAndSendEscapeCancel();
             _ = Task.Run(async () =>
             {
                 if (!String.IsNullOrEmpty(conversationId)
@@ -591,6 +585,13 @@ namespace Loupedeck.AgentCockpitPlugin
 
                 // Don't override our own hook-owned gate.
                 if (slot.Pending?.ResolveHook != null)
+                {
+                    return;
+                }
+
+                if (slot.HasPendingDecision
+                    && slot.Pending?.Kind == kind
+                    && String.Equals(slot.Pending.Prompt, prompt, StringComparison.Ordinal))
                 {
                     return;
                 }
@@ -684,19 +685,8 @@ namespace Loupedeck.AgentCockpitPlugin
             String? mode,
             Boolean? sandbox)
         {
-            var allowKey = NormalizeAllowKey(command);
-            lock (this._gate)
-            {
-                if (this._sessionAlwaysAllow.Contains(allowKey))
-                {
-                    this.MarkShellRunningUnlocked(conversationId, command, model, mode);
-                    this.RaiseChanged();
-                    return new Dictionary<String, Object> { ["permission"] = "allow" };
-                }
-            }
-
-            // Only arm Run/Always/Skip when Cursor reports non-sandbox.
-            // Missing/true sandbox → pulse yellow only (auto path).
+            // Only arm Approve/Deny when Cursor reports non-sandbox.
+            // Missing/true sandbox → stay blue (auto path).
             if (sandbox != false)
             {
                 lock (this._gate)
@@ -1210,6 +1200,7 @@ namespace Loupedeck.AgentCockpitPlugin
 
             return toolName.Equals("WebFetch", StringComparison.OrdinalIgnoreCase)
                 || toolName.Contains("WebFetch", StringComparison.OrdinalIgnoreCase)
+                || toolName.Contains("web_fetch", StringComparison.OrdinalIgnoreCase)
                 || toolName.Contains("fetch_page", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -1224,9 +1215,6 @@ namespace Loupedeck.AgentCockpitPlugin
                 || toolName.Equals("switch_mode", StringComparison.OrdinalIgnoreCase)
                 || toolName.Contains("SWITCH_MODE", StringComparison.OrdinalIgnoreCase);
         }
-
-        private static String NormalizeAllowKey(String command) =>
-            command.Trim().ToLowerInvariant();
 
         private static String? GetString(JsonElement payload, String name)
         {

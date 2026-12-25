@@ -19,8 +19,8 @@ namespace Loupedeck.AgentCockpitPlugin
             this._timer = new Timer(
                 _ => _ = this.TickAsync(),
                 null,
-                TimeSpan.FromMilliseconds(750),
-                TimeSpan.FromMilliseconds(750));
+                TimeSpan.FromMilliseconds(80),
+                TimeSpan.FromMilliseconds(80));
         }
 
         private async Task TickAsync()
@@ -32,24 +32,10 @@ namespace Loupedeck.AgentCockpitPlugin
 
             try
             {
-                try
-                {
-                    if (Interlocked.Increment(ref this._syncN) % 4 == 0)
-                    {
-                        var open = await CompanionClient.ListOpenChatsAsync().ConfigureAwait(false);
-                        if (open.Used.Length > 0 || open.Unused.Length > 0)
-                        {
-                            AgentSlotStore.Instance.SyncOpenChats(open);
-                        }
-                    }
-                }
-                catch
-                {
-                    /* companion may not be ready */
-                }
-
+                var pinned = AgentSlotStore.Instance.PinnedSlotIndex;
                 var slots = AgentSlotStore.Instance.SnapshotSlots()
                     .Where(s => s.IsOccupied && !String.IsNullOrEmpty(s.ConversationId))
+                    .OrderBy(s => s.Index == pinned ? 0 : 1)
                     .ToArray();
 
                 foreach (var slot in slots)
@@ -88,6 +74,22 @@ namespace Loupedeck.AgentCockpitPlugin
                     {
                         /* ignore per-slot */
                     }
+                }
+
+                try
+                {
+                    if (Interlocked.Increment(ref this._syncN) % 12 == 0)
+                    {
+                        var open = await CompanionClient.ListOpenChatsAsync().ConfigureAwait(false);
+                        if (open.Used.Length > 0 || open.Unused.Length > 0)
+                        {
+                            AgentSlotStore.Instance.SyncOpenChats(open);
+                        }
+                    }
+                }
+                catch
+                {
+                    /* companion may not be ready */
                 }
             }
             finally

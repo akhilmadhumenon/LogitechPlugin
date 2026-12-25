@@ -1,0 +1,9 @@
+{
+  "name": "demo-sandbox",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "slow": "bash scripts/slow-task.sh",
+    "check": "node -e \"const {calc}=require('./cart'); console.log(calc([{price:10,qty:2}]))\""
+  }
+}

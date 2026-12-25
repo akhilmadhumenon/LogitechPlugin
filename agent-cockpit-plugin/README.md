@@ -6,7 +6,7 @@ C# Logi Actions plugin for the MX Creative Console. Start from the [root README]
 
 | Group | Typical page | Actions |
 |---|---|---|
-| **Cursor · Agent Cockpit** | 1 | Run / Always / Kill + six agent glyphs |
+| **Cursor · Agent Cockpit** | 1 | Approve / Deny / Kill + six agent glyphs + Voice |
 | **Cursor · Prompts** | 2 | Tests, Explain, Types, Refactor, Review, Fix, Agent, Chat, Edit |
 | **Cursor · Shortcuts** | 3 | Command palette, Quick Open, Sidebar, Terminal, Accept, Reject, @file, @sel, @diff |
 | **Cursor · Studio** | 4 | Usage, Mode, Model, hunks, Accept hunk, Undo, Redo, Problems |
@@ -14,7 +14,7 @@ C# Logi Actions plugin for the MX Creative Console. Start from the [root README]
 ## Agent page
 
 ```
-[ Run / Switch / Approve ] [ Always / Deny ] [ Skip / Kill ]
+[ Approve / Switch ] [ Deny ] [ Kill ]
 [  Orb ] [ Diamond ] [ Triangle ]
 [ Target ] [ Spark ] [ Hex ]
 ```
@@ -24,17 +24,18 @@ Top row follows the **pinned** agent’s pending decision.
 | Pending | Key 1 | Key 2 | Key 3 |
 |---|---|---|---|
 | None | Approve (dim) | Deny (dim) | **Kill** (when pinned) |
-| Shell / MCP / WebFetch | **Run** | **Always Run** | **Skip** |
-| Switch mode | **Switch** | (dim) | **Skip** |
+| Shell / MCP / WebFetch | **Approve** | **Deny** | **Kill** |
+| Switch mode | **Switch** | **Deny** | **Kill** |
 
-Sandboxed shells only pulse yellow while running; they do not arm Run / Skip.
+Sandboxed shells stay blue while running; they do not arm Approve / Deny. Yellow is only for an explicit permission wait.
 
 | Control | Behavior |
 |---|---|
 | Short-press glyph | Pin + open that chat (companion) |
 | Long-press glyph | Unpin (chat stays open) |
-| Run / Always / Skip / Switch | Resolve the hook gate and/or companion decision |
-| Kill | Companion `cancelChat`, then Escape / Cmd+. ; slot stays brown until `stop` or 8s |
+| Approve / Deny / Switch | Resolve the hook gate and/or companion decision |
+| Kill | Stop the pinned agent immediately, including during Approve / Deny |
+| Voice | Click to dictate into the Agent chat; click again to stop. Wispr Flow transcribes and pastes when installed; otherwise Cursor dictation (`⌘⇧Space`). Assign **Voice** in Options+. |
 
 ## Usage tile
 

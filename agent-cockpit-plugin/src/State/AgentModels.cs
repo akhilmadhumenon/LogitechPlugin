@@ -7,9 +7,9 @@ namespace Loupedeck.AgentCockpitPlugin
         Empty,
         Idle,
         Thinking,
-        /// <summary>Shell/tool executing — pulse yellow; controls stay Kill-only.</summary>
+        /// <summary>Shell/tool executing — stays blue; yellow is only for a real permission wait.</summary>
         ShellRunning,
-        /// <summary>Real human decision — solid yellow; dynamic Run/Switch/Skip row.</summary>
+        /// <summary>Real human decision — solid yellow; Approve / Deny / Kill.</summary>
         AwaitingApproval,
         /// <summary>Kill requested; waiting for Cursor stop confirmation.</summary>
         Stopping,

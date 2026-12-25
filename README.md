@@ -53,7 +53,8 @@ dotnet build src/AgentCockpitPlugin.csproj -c Debug
 
 A successful build writes `AgentCockpitPlugin.link` into Logi Plugin Service and asks it to reload. In **Logi Options+**, open your MX Creative Console profile and assign:
 
-- **Cursor · Agent Cockpit** — page 1 (A1–A6 + Run / Always / Kill)
+- **Cursor · Agent Cockpit** — page 1 (A1–A6 + Approve / Deny / Kill)
+- **Voice** — assign from **Cursor · Agent Cockpit**; click to dictate, click again to paste
 - **Cursor · Prompts**, **Shortcuts**, **Studio** — optional pages 2–4
 
 ### 3. Cursor hooks
@@ -75,7 +76,7 @@ You should see `ok: true` and six slots. After a Cursor agent turn, a slot goes 
 ## Layout and colors
 
 ```
-[ Run / Switch / Approve ] [ Always / Deny ] [ Skip / Kill ]
+[ Approve / Switch ] [ Deny ] [ Kill ]
 [  Orb ] [ Diamond ] [ Triangle ]
 [ Target ] [ Spark ] [ Hex ]
 ```
@@ -83,9 +84,8 @@ You should see `ok: true` and six slots. After a Cursor agent turn, a slot goes 
 | Color | Meaning |
 |---|---|
 | Dark | Empty slot |
-| Blue | Running |
-| Pulse yellow | Shell / MCP executing |
-| Solid yellow | Waiting on you (Run / Always / Skip or Switch) |
+| Blue | Running, including shells / MCP |
+| Yellow | Waiting on you (Approve / Deny, fetch, or Switch) |
 | Green | Completed |
 | Red | Error |
 | Brown | Stopping |

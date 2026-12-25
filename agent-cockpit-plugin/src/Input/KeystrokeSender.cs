@@ -175,6 +175,19 @@ namespace Loupedeck.AgentCockpitPlugin
                 new[] { new Keystroke { Key = "enter", Modifiers = new[] { "command" } } },
                 focus: false);
 
+        public static void ActivateCursor() =>
+            Task.Run(() =>
+            {
+                try
+                {
+                    FocusCursor();
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Warning($"[keys] activate Cursor failed: {ex.Message}");
+                }
+            });
+
         public static void FocusTarget(ComposerTarget target) =>
             Task.Run(() =>
             {
